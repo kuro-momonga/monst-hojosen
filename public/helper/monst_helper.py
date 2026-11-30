@@ -18,7 +18,7 @@ import argparse, json, math, os, random, shutil, struct, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = 8765
-HELPER_VER = 130
+HELPER_VER = 131
 CANDIDATES = [
     r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
     r"C:\Program Files\BlueStacks\HD-Adb.exe",
@@ -1303,6 +1303,10 @@ class Shuka:
         try: self.learn = json.load(open(SHUKA_FILE, encoding="utf-8"))
         except Exception: self.learn = []          # [{id, state, note, sig, n}]
         self.learn = [L for L in self.learn if not (L.get("state") == "other" and not L.get("note"))]   # v50-53: unreadable answers
+        def _detail_press(L):
+            why = str((L.get("act") or {}).get("why", ""))
+            return "詳細" in why and not any(t in why for t in ("閉", "OK", "ＯＫ", "戻"))
+        self.learn = [L for L in self.learn if not _detail_press(L)]                # v131: a learned "press 詳細" is wrong
         for L in self.learn: L.setdefault("id", f"{int(time.time() * 1000)}{random.randint(100, 999)}")
         os.makedirs(SHUKA_IMG, exist_ok=True)
         self.inst = [{"serial": A.serial, "state": "-", "note": "", "how": "", "png": b"", "sig": None, "t": 0} for A in adbs]
@@ -2316,7 +2320,7 @@ class ShukaAuto:
         # a quest page (difficulty bands with 詳細) wins over the deck look: the dimmed list behind a quest panel
         # can look like the deck screen's gray grid
         qb = [] if fl or is_shuka_list(data, off, w, h) else quest_bands(data, off, w, h)
-        qpage = len(qb) >= 2 or (len(qb) == 1 and (shuka_header(data, off, w, h) or now - inf.get("list_t", 0) < 12))
+        qpage = len(qb) >= 1        # solid teal 詳細 buttons: a quest page / the quest panel over the list
         # ---- deck select ----
         if fl:
             pass
@@ -2514,6 +2518,9 @@ class ShukaAuto:
         if a.get("quest"): inf["quest"] = str(a["quest"])[:40]
         if st in ("quest_list", "home") or "書庫" in why:
             inf["after_lp"] = False          # the long press landed on the quest menu: we walk to the 書庫 ourselves, no backing out
+        if a["action"] == "tap" and "詳細" in why and not any(t in why for t in ("閉", "OK", "ＯＫ", "戻")):
+            # never open a difficulty's 詳細 (it only shows the stage info window): press the band itself
+            a["x"] = w * random.uniform(.3, .6); why += "（詳細ボタンではなく帯の本体）"
         if st == "shuka_list" and a["action"] == "tap" and float(a.get("x") or 0) > w * .875 and float(a.get("y") or 0) < h * .2:
             # the round 一覧 button right of 表示順変更 opens another window: press 表示順変更 instead
             a["x"], a["y"] = w * random.uniform(.68, .84), h * random.uniform(.125, .145); why += "（一覧ボタンではなく表示順変更）"
