@@ -18,7 +18,7 @@ import argparse, json, math, os, random, shutil, struct, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = 8765
-HELPER_VER = 131
+HELPER_VER = 132
 CANDIDATES = [
     r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
     r"C:\Program Files\BlueStacks\HD-Adb.exe",
@@ -499,10 +499,10 @@ class Adb:
             raise RuntimeError(out.strip()[:200])
 
 
-def turn_from_rgba(data, off, w, h):
-    u = w / 1170
+def hud_edge(data, off, w, h, strict_only=False):
+    """y of the battle panel's top edge (a thin orange line low on the screen), or -1"""
     if w > h:
-        return 0
+        return -1
     st = 4 * 6
     P = -1
     def orange_row(y):
@@ -512,11 +512,17 @@ def turn_from_rgba(data, off, w, h):
     gap = max(4, round(h * .008))
     # the panel's top edge is a thin orange line (not orange right above and right below). A gold / orange stage
     # background is a thick orange area: skip it. If no thin line shows, fall back to "orange, then not orange".
-    for strict in (True, False):
+    for strict in ((True,) if strict_only else (True, False)):
         for y in range(max(h // 2 + gap, int(h * .64)), int(h * .82)):
             if orange_row(y) > .5 and orange_row(y + gap) < .3 and (not strict or orange_row(y - gap) < .3):
                 P = y; break
         if P >= 0: break
+    return P
+
+
+def turn_from_rgba(data, off, w, h):
+    u = w / 1170
+    P = hud_edge(data, off, w, h)
     if P < 0:
         return 0
     v = []
@@ -1333,6 +1339,8 @@ class Shuka:
         return None, "", "", sig
 
     def _panel(self, data, off, w, h):
+        # the battle panel: its thin orange top edge low on the screen (the row at .8 is not orange on every layout)
+        if hud_edge(data, off, w, h, strict_only=True) >= 0: return True
         y = int(h * .8); o = off + y * w * 4; n = t = 0
         for x in range(0, w, 6):
             i = o + x * 4; t += 1
