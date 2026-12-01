@@ -18,7 +18,7 @@ import argparse, json, math, os, random, shutil, struct, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = 8765
-HELPER_VER = 133
+HELPER_VER = 134
 CANDIDATES = [
     r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
     r"C:\Program Files\BlueStacks\HD-Adb.exe",
@@ -499,6 +499,9 @@ class Adb:
             raise RuntimeError(out.strip()[:200])
 
 
+TURN_DBG = {}
+
+
 def hud_edge(data, off, w, h, strict_only=False):
     """y of the battle panel's top edge (a thin orange line low on the screen), or -1"""
     if w > h:
@@ -522,6 +525,7 @@ def hud_edge(data, off, w, h, strict_only=False):
 
 def turn_from_rgba(data, off, w, h):
     u = w / 1170
+    TURN_DBG.clear()
     P = hud_edge(data, off, w, h)
     if P < 0:
         return 0
@@ -537,6 +541,7 @@ def turn_from_rgba(data, off, w, h):
                 if R > 200 and 110 < G < 210 and B < 90: n += 1
         v.append(n / t if t else 1)
     o = sorted(range(4), key=lambda i: v[i])
+    TURN_DBG.update(P=round(P / h, 3), v=[round(x, 2) for x in v], tops=None)
     if v[o[0]] < .6 and v[o[1]] - v[o[0]] > .25:
         return o[0] + 1
     # second look: the risen portrait's top edge. Under the HP bar each slot shows an orange gap, then its portrait;
@@ -556,6 +561,7 @@ def turn_from_rgba(data, off, w, h):
             elif seen and f < .4: top = (y - P) / u; break
         tops.append(-99 if top is None else top)       # no orange gap at all: the portrait rose over it
     o = sorted(range(4), key=lambda i: tops[i])
+    TURN_DBG["tops"] = [round(x) for x in tops]
     return o[0] + 1 if tops[o[1]] - tops[o[0]] >= 8 else 0
 
 
@@ -2477,6 +2483,14 @@ class ShukaAuto:
                 log_line(A, f"モンストが閉じていた（前に出ていたのは {mp.group(1)}）ので起動し直しました")
                 inf.update(played=False, after_lp=False, in_quest=False); inf["msg"] = "モンストを起動し直し中"
                 time.sleep(random.uniform(15, 20)); return
+            if self._panel(data, off, w, h) and now - inf.get("tdbg_t", 0) > 20:
+                inf["tdbg_t"] = now
+                try:
+                    turn_from_rgba(data, off, w, h)
+                    log_line(A, f"番が読めない画面：パネル上端{TURN_DBG.get('P')} 枠{TURN_DBG.get('v')} 顔の上端{TURN_DBG.get('tops')}")
+                    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"turn_{A.serial.split(':')[-1]}.png"), "wb").write(png_small(data, off, w, h, 1))
+                except Exception as e:
+                    log_line(A, f"番の記録に失敗：{e}")
             # a screen the AI already answered "wait (loading / 通信中)" for: wait again without asking
             wl = self.pos.setdefault("wait_looks", [])
             if same < 8 and any(sig_dist(fs, x) < .06 for x in wl):
