@@ -18,7 +18,7 @@ import argparse, json, math, os, random, shutil, struct, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = 8765
-HELPER_VER = 132
+HELPER_VER = 133
 CANDIDATES = [
     r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
     r"C:\Program Files\BlueStacks\HD-Adb.exe",
@@ -537,7 +537,26 @@ def turn_from_rgba(data, off, w, h):
                 if R > 200 and 110 < G < 210 and B < 90: n += 1
         v.append(n / t if t else 1)
     o = sorted(range(4), key=lambda i: v[i])
-    return o[0] + 1 if v[o[0]] < .6 and v[o[1]] - v[o[0]] > .25 else 0
+    if v[o[0]] < .6 and v[o[1]] - v[o[0]] > .25:
+        return o[0] + 1
+    # second look: the risen portrait's top edge. Under the HP bar each slot shows an orange gap, then its portrait;
+    # the slot whose turn it is starts ~10 (1170-wide units) higher. Catches a risen portrait with orange in it
+    # (an orange headband etc.) that the frame count above misses
+    tops = []
+    for k in range(4):
+        x0, x1 = round((110 + 220 * k) * u), round((230 + 220 * k) * u)
+        top = None; seen = False
+        for y in range(round(P + 20 * u), min(h, round(P + 130 * u))):
+            o2 = off + y * w * 4; n = t = 0
+            for x in range(x0, x1, 3):
+                i = o2 + x * 4; R, G, B = data[i], data[i + 1], data[i + 2]; t += 1
+                if R > 200 and 110 < G < 220 and B < 90: n += 1
+            f = n / t if t else 0
+            if f > .6: seen = True
+            elif seen and f < .4: top = (y - P) / u; break
+        tops.append(-99 if top is None else top)       # no orange gap at all: the portrait rose over it
+    o = sorted(range(4), key=lambda i: tops[i])
+    return o[0] + 1 if tops[o[1]] - tops[o[0]] >= 8 else 0
 
 
 def next_turn_rgba(data, off, w, h):
