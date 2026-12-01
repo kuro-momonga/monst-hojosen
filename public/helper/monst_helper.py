@@ -18,7 +18,7 @@ import argparse, json, math, os, random, shutil, struct, subprocess, sys, thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LISTEN = 8765
-HELPER_VER = 134
+HELPER_VER = 135
 CANDIDATES = [
     r"C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
     r"C:\Program Files\BlueStacks\HD-Adb.exe",
@@ -542,7 +542,7 @@ def turn_from_rgba(data, off, w, h):
         v.append(n / t if t else 1)
     o = sorted(range(4), key=lambda i: v[i])
     TURN_DBG.update(P=round(P / h, 3), v=[round(x, 2) for x in v], tops=None)
-    if v[o[0]] < .6 and v[o[1]] - v[o[0]] > .25:
+    if v[o[0]] < .65 and v[o[1]] - v[o[0]] > .25:
         return o[0] + 1
     # second look: the risen portrait's top edge. Under the HP bar each slot shows an orange gap, then its portrait;
     # the slot whose turn it is starts ~10 (1170-wide units) higher. Catches a risen portrait with orange in it
@@ -562,7 +562,9 @@ def turn_from_rgba(data, off, w, h):
         tops.append(-99 if top is None else top)       # no orange gap at all: the portrait rose over it
     o = sorted(range(4), key=lambda i: tops[i])
     TURN_DBG["tops"] = [round(x) for x in tops]
-    return o[0] + 1 if tops[o[1]] - tops[o[0]] >= 8 else 0
+    rest = [tops[i] for i in o[1:]]
+    # one portrait clearly higher than the other three, which sit level with each other
+    return o[0] + 1 if tops[o[1]] - tops[o[0]] >= 6 and max(rest) - min(rest) <= 2 or tops[o[1]] - tops[o[0]] >= 8 else 0
 
 
 def next_turn_rgba(data, off, w, h):
@@ -2483,7 +2485,7 @@ class ShukaAuto:
                 log_line(A, f"モンストが閉じていた（前に出ていたのは {mp.group(1)}）ので起動し直しました")
                 inf.update(played=False, after_lp=False, in_quest=False); inf["msg"] = "モンストを起動し直し中"
                 time.sleep(random.uniform(15, 20)); return
-            if self._panel(data, off, w, h) and now - inf.get("tdbg_t", 0) > 20:
+            if self.sh._panel(data, off, w, h) and now - inf.get("tdbg_t", 0) > 20:
                 inf["tdbg_t"] = now
                 try:
                     turn_from_rgba(data, off, w, h)
