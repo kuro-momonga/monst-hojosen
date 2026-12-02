@@ -236,7 +236,7 @@
     <button class="next" data-go="place">次へ ▶</button>
   </div>
   <div class="stepRow" id="row-place">
-    <div class="seg"><button id="shCircle" class="on">●敵</button><button id="shRect">■壁</button><button id="shMine">✱地雷</button></div>
+    <div class="seg"><button id="shCircle" class="on">●敵</button><button id="shRect">■壁</button><button id="shMine">✱雷</button><button id="shVB">◎VB</button></div>
     <button id="eBook" title="選んだ敵を「最後に殴る相手（本・ボス）」にする">★</button>
     <button id="szMinus" title="敵を小さく">−</button><button id="szPlus" title="敵を大きく">＋</button>
     <button id="eDel">削除</button>
@@ -282,6 +282,7 @@
     <button id="mField">枠を調整する</button>
     <button id="width">玉の通り道を表示</button>
     <button id="wobble">ブレ幅 ±0.5°</button>
+    <button id="vbN">ビジョン弾：反射2回まで</button>
     <button id="pull">タッチした方向に飛ばす</button>
     <label class="sl">玉の当たり半径 <input id="radius" type="range" min="20" max="120" value="55"><b id="rv">55</b></label>
     <div class="small" style="text-align:right" id="ver"></div>
@@ -292,7 +293,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.11';
+  const VERSION = '4.12';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -325,7 +326,8 @@
   // Block = one cell of the 8-column grid (1170/8 = 146.25px), measured from gameplay video.
   // Minion hitbox: measured radius ≈73px on 2 different enemies (of 1170); centre ≈93–114px above its HP bar.
   const MINION_R = 73;
-  const MINE_R = 32;   // mine pickup radius (approx., image px of 1170)
+  const MINE_R = 32;
+  const VB_R = 80;     // vision base radius (image px of 1170)   // mine pickup radius (approx., image px of 1170)
   const BLOCK = 1 / 8;            // cell width / stack pitch (146.25px of 1170)
   const BLOCK_H = 169 / 1170;     // hitbox height: sprite top-8 .. sprite bottom+5 (measured)
   const blockImg = new Image(); blockImg.src = 'block.png'; blockImg.onload = () => draw();
@@ -598,6 +600,8 @@
     enemies: [],
     mines: [],
     blocks: [],
+    vbases: [],        // ビジョンベース: touching one fires shots from all the others at the same angle
+    vbN: 2,            // reflections drawn for those shots (-1 = hide)
     wobble: 0.5,
     pierce: false,
     antiBlock: false,
@@ -616,6 +620,7 @@
     ball: {x: S.ball.x / IW, y: S.ball.y / IH},
     r: S.r / IW, angle: S.angle, bounces: S.bounces, pointAim: S.pointAim, showWidth: S.showWidth, pierce: S.pierce, antiBlock: S.antiBlock, dim: S.dim,
     mines: S.mines.map(m => ({x: m.x / IW, y: m.y / IH})),
+    vbases: S.vbases.map(m => ({x: m.x / IW, y: m.y / IH})), vbN: S.vbN,
     enemies: S.enemies.map(e => ({x: e.x / IW, y: e.y / IH, R: e.R / IW, g: e.g, role: e.role, ax: e.ax == null ? null : e.ax / IW, ay: e.ay == null ? null : e.ay / IH})),
     blocks: S.blocks.map(b => ({l: b.l / IW, r: b.r / IW, t: b.t / IH, b: b.b / IH, hard: !!b.hard})), wobble: S.wobble
   });
@@ -627,6 +632,8 @@
     if ('wobble' in R) S.wobble = R.wobble;
     if (Array.isArray(R.blocks)) S.blocks = R.blocks.map(b => ({l: b.l * IW, r: b.r * IW, t: b.t * IH, b: b.b * IH, hard: !!b.hard}));
     if (Array.isArray(R.mines)) S.mines = R.mines.map(m => ({x: m.x * IW, y: m.y * IH}));
+    if (Array.isArray(R.vbases)) S.vbases = R.vbases.map(m => ({x: m.x * IW, y: m.y * IH}));
+    if ('vbN' in R) S.vbN = R.vbN;
     if (Array.isArray(R.enemies)) S.enemies = R.enemies.map(e => ({x: e.x * IW, y: e.y * IH, R: e.R * IW, g: e.g, role: e.role, ax: e.ax == null ? null : e.ax * IW, ay: e.ay == null ? null : e.ay * IH}));
   };
   try {
@@ -729,10 +736,11 @@
 
   // ---- reflection ----
   // returns points; pts.hits = indices of enemies touched, pts.kinds[i] = 'w' | 'e' for each bounce
-  function trace(bx, by, angDeg, pad, n) {
+  function trace(bx, by, angDeg, pad, n, vbOn) {
     const f = S.field;
     const xmin = f.l + pad, xmax = f.r - pad, ymin = f.t + pad, ymax = f.b - pad;
-    const pts = [[bx, by]]; pts.hits = new Set(); pts.kinds = []; pts.sig = []; pts.ev = [];
+    const pts = [[bx, by]]; pts.hits = new Set(); pts.kinds = []; pts.sig = []; pts.ev = []; pts.vb = [];
+    const gotV = new Set(), VR = VB_R * IW / 1170 + S.r;
     const gotM = new Set(), MR = MINE_R * IW / 1170 + S.r;
     if (xmin >= xmax || ymin >= ymax) return pts;
     let x = bx, y = by;
@@ -787,6 +795,20 @@
         });
         if (S.pierce) E.forEach((e, k) => { const h = rayEnemy(x0, y0, ux, uy, e, rb); if (h && h.t <= L) seg.push([h.t, 'e', k]); });
         seg.sort((p, q) => p[0] - q[0]).forEach(([, ty, k]) => { if (ty === 'm') gotM.add(k); pts.ev.push([ty, k, i]); });
+        if (vbOn) {   // vision bases the ball passes over: each fires once, at the angle the ball has there
+          const hitsV = [];
+          S.vbases.forEach((v, k) => {
+            if (gotV.has(k)) return;
+            const fx = v.x - x0, fy = v.y - y0, along = fx * ux + fy * uy, perp = Math.abs(fx * uy - fy * ux);
+            if (perp > VR) return;
+            const enter = along - Math.sqrt(VR * VR - perp * perp);
+            if (enter <= L && along + VR >= 0) hitsV.push([Math.max(0, enter), k]);
+          });
+          hitsV.sort((p, q) => p[0] - q[0]).forEach(([d, k]) => {
+            gotV.add(k);
+            pts.vb.push({k, x: x0 + ux * d, y: y0 + uy * d, ang: Math.atan2(uy, ux) * 180 / Math.PI, seg: i});
+          });
+        }
       }
       if (S.pierce) E.forEach((e, k) => {               // pass-through: mark every enemy the segment touches
         const sx = x - x0, sy = y - y0, L2 = sx * sx + sy * sy || 1;
@@ -933,10 +955,18 @@
     if (showLines) S.pins.forEach(p => drawPinned(trace(p.x, p.y, p.angle, wallPad(), p.bounces)));
 
     // current
-    const pts = trace(S.ball.x, S.ball.y, S.angle, wallPad(), S.bounces);
+    const pts = trace(S.ball.x, S.ball.y, S.angle, wallPad(), S.bounces, true);
+    // vision shots: from every other base, at the angle the ball had on the base it touched
+    const vshots = [];
+    if (showLines && S.vbN >= 0) pts.vb.forEach((t, ti) => S.vbases.forEach((v, j) => {
+      if (j !== t.k) vshots.push({ti, j, p: trace(v.x, v.y, t.ang, wallPad(), S.vbN)});
+    }));
     drawBlocks();
     drawMines(showLines ? pts.ev : []);
-    drawEnemies(showLines ? pts.hits : new Set());
+    drawVBases(showLines ? pts.vb : [], vshots);
+    const allHits = new Set(showLines ? pts.hits : []);
+    vshots.forEach(q => q.p.hits.forEach(k => allHits.add(k)));
+    drawEnemies(allHits);
     if (showLines && courseOn) drawHitOrder(pts.ev);
     if (courseOn) {
       const el = $('cpFreeInfo'); el.style.display = cpFree ? '' : 'none';
@@ -948,6 +978,7 @@
     if (showLines) {
       if (S.wobble > 0 && !courseOn) [-S.wobble, S.wobble].forEach(w => drawWobble(trace(S.ball.x, S.ball.y, S.angle + w, wallPad(), S.bounces)));
       drawPath(pts);
+      drawVision(pts.vb, vshots);
     }
 
     if (mode === 'place' && selBlock >= 0 && S.blocks[selBlock]) drawPlusHandles(S.blocks[selBlock]);
@@ -1477,6 +1508,49 @@
     ctx.restore();
   }
 
+  const VBC = ['#00e5ff', '#ff5cf0', '#b6ff3b', '#ffb020'];   // one color per touched base (1st, 2nd ...)
+  function drawVBases(trig, vshots) {
+    ctx.save();
+    S.vbases.forEach((v, k) => {
+      const [x, y] = toS(v.x, v.y), R = VB_R * IW / 1170 * scale, sel = mode === 'place' && k === selVB;
+      const ti = trig.findIndex(t => t.k === k), fire = vshots.find(q => q.j === k);
+      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2);
+      ctx.fillStyle = ti >= 0 ? VBC[ti % VBC.length] + '55' : 'rgba(160,170,185,.22)'; ctx.fill();
+      ctx.lineWidth = sel ? 4 : 2.5; ctx.setLineDash(fire && ti < 0 ? [6, 4] : []);
+      ctx.strokeStyle = ti >= 0 ? VBC[ti % VBC.length] : fire ? VBC[fire.ti % VBC.length] : '#c8ced8'; ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(x, y, R * .45, 0, Math.PI * 2); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.stroke();
+    });
+    ctx.restore();
+  }
+  function drawVision(trig, vshots) {
+    if (!trig.length) return;
+    ctx.save(); ctx.lineJoin = ctx.lineCap = 'round';
+    if (mode === 'arrow') ctx.globalAlpha = .35;
+    // the copies: dashed, one color per touched base, dark edge underneath so they stand out from the main line
+    vshots.forEach(q => {
+      const c = VBC[q.ti % VBC.length], sp = q.p.map(p => toS(p[0], p[1]));
+      ctx.setLineDash([]); ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 5; polyline(sp); ctx.stroke();
+      ctx.setLineDash([12, 7]); ctx.strokeStyle = c; ctx.lineWidth = 3; polyline(sp); ctx.stroke(); ctx.setLineDash([]);
+      sp.slice(1, -1).forEach(([x, y]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); });
+      if (sp.length > 1) {   // arrowhead a little way out of the base
+        const [x0, y0] = sp[0], [x1, y1] = sp[1], L = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+        const d = Math.min(L * .6, VB_R * IW / 1170 * scale + 22), ax = x0 + ux * d, ay = y0 + uy * d;
+        ctx.fillStyle = c; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath();
+        ctx.moveTo(ax + ux * 11, ay + uy * 11); ctx.lineTo(ax - ux * 7 - uy * 8, ay - uy * 7 + ux * 8); ctx.lineTo(ax - ux * 7 + uy * 8, ay - uy * 7 - ux * 8);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+    });
+    // on the main line: where the ball touches a base (badge = order, same color as its copies)
+    ctx.globalAlpha = mode === 'arrow' ? .5 : 1; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    trig.forEach((t, ti) => {
+      const c = VBC[ti % VBC.length], [x, y] = toS(t.x, t.y);
+      ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
+      const bx = x + 16, by = y - 16;
+      ctx.fillStyle = c; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#000'; ctx.font = 'bold 13px sans-serif'; ctx.fillText('◎' + (ti + 1), bx, by + 1);
+    });
+    ctx.restore();
+  }
   function drawMines(ev) {
     const got = new Set(ev.filter(q => q[0] === 'm').map(q => q[1]));
     ctx.save();
@@ -1551,6 +1625,7 @@
     S.angle = Math.atan2(dy, dx) * 180 / Math.PI;
   }
 
+  let selVB = -1;
   let selMine = -1, selEnemy = -1, selBlock = -1, lastEnemyR = MINION_R / 1170 * IW, editShape = 'circle';
   const $ = id => document.getElementById(id);
 
@@ -1581,6 +1656,19 @@
       dragInfo = {kind: 'ballRel', sx, sy, lx: sx, ly: sy, sx0: sx, sy0: sy, t0: performance.now()}; draw(); return;
     }
     if (mode === 'place') {
+      // vision bases: tap one to select/drag; with the ◎VB tool, tap empty to place
+      for (let i = S.vbases.length - 1; i >= 0; i--) {
+        const [mx, my] = toS(S.vbases[i].x, S.vbases[i].y);
+        if (Math.hypot(sx - mx, sy - my) < Math.max(20, VB_R * IW / 1170 * scale)) {
+          selVB = i; selMine = selEnemy = selBlock = -1;
+          dragInfo = {kind: 'vb', k: i, off: [S.vbases[i].x - ix, S.vbases[i].y - iy], sx, sy}; syncUI(); draw(); return;
+        }
+      }
+      selVB = -1;
+      if (editShape === 'vb') {
+        S.vbases.push({x: ix, y: iy}); selVB = S.vbases.length - 1; selMine = selEnemy = selBlock = -1;
+        dragInfo = {kind: 'vb', k: selVB, off: [0, 0], sx, sy}; persist(); syncUI(); draw(); return;
+      }
       // mines: tap one to select/drag; with the mine tool, tap empty to place
       for (let i = S.mines.length - 1; i >= 0; i--) {
         const [mx, my] = toS(S.mines[i].x, S.mines[i].y);
@@ -1666,6 +1754,7 @@
     const [ix, iy] = toI(sx, sy);
     const k = dragInfo.kind;
     if (k === 'mine') { S.mines[dragInfo.k].x = ix + dragInfo.off[0]; S.mines[dragInfo.k].y = iy + dragInfo.off[1]; }
+    else if (k === 'vb') { S.vbases[dragInfo.k].x = ix + dragInfo.off[0]; S.vbases[dragInfo.k].y = iy + dragInfo.off[1]; }
     else if (k === 'fA') {   // move A (B follows, keeping the angle); relative so the finger doesn't hide it
       FA = [FA[0] + (sx - dragInfo.lx) / scale, FA[1] + (sy - dragInfo.ly) / scale]; dragInfo.lx = sx; dragInfo.ly = sy;
       fingerInit();
@@ -1787,7 +1876,7 @@
     if (m !== 'ball' && m !== 'course') ballZoom = null;
     mode = m;
     try { if (m === 'ball' || m === 'place' || m === 'aim') localStorage.setItem('monst-step', m); } catch (e) {}
-    if (m !== 'place') { selEnemy = -1; selBlock = -1; selMine = -1; }
+    if (m !== 'place') { selEnemy = -1; selBlock = -1; selMine = -1; selVB = -1; }
     const step = (m === 'arrow' || m === 'finger') ? 'aim' : m;
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.step === step));
     $('row-ball').classList.toggle('show', step === 'ball');
@@ -1816,7 +1905,7 @@
   const clearBlocks = () => { S.blocks = []; selBlock = -1; persist(); syncUI(); draw(); };
   var bClearArm = 0;
   $('eDel').onclick = () => {
-    if (selMine < 0 && selEnemy < 0 && selBlock < 0) {
+    if (selMine < 0 && selEnemy < 0 && selBlock < 0 && selVB < 0) {
       // nothing selected: the button is "■全消" = all blocks (two taps; there is no undo)
       if (!S.blocks.length) return;
       if (Date.now() - bClearArm < 2500) { bClearArm = 0; clearBlocks(); return; }
@@ -1824,21 +1913,24 @@
       setTimeout(() => { if (Date.now() - bClearArm >= 2400) syncUI(); }, 2500);
       return;
     }
-    if (selMine >= 0) S.mines.splice(selMine, 1);
+    if (selVB >= 0) S.vbases.splice(selVB, 1);
+    else if (selMine >= 0) S.mines.splice(selMine, 1);
     else if (selEnemy >= 0) S.enemies.splice(selEnemy, 1);
     else if (selBlock >= 0) S.blocks.splice(selBlock, 1);
-    selMine = selEnemy = selBlock = -1; persist(); syncUI(); draw();
+    selMine = selEnemy = selBlock = selVB = -1; persist(); syncUI(); draw();
   };
   $('bClearM').onclick = () => { closeMenu(); clearBlocks(); };
-  $('eClear').onclick = () => { S.enemies = []; S.blocks = []; S.mines = []; selEnemy = selBlock = -1; closeMenu(); persist(); syncUI(); draw(); };
+  $('eClear').onclick = () => { S.enemies = []; S.blocks = []; S.mines = []; S.vbases = []; selEnemy = selBlock = selVB = -1; closeMenu(); persist(); syncUI(); draw(); };
   const resizeSel = f => { if (selEnemy >= 0) { const en = S.enemies[selEnemy]; en.R = Math.max(15, en.R + f * IW / 1170); lastEnemyR = en.R; syncGroup(selEnemy); persist(); draw(); } };
   $('szMinus').onclick = () => resizeSel(-3);
   $('szPlus').onclick = () => resizeSel(3);
-  const setShape = sh => { editShape = sh; $('shCircle').classList.toggle('on', sh === 'circle'); $('shRect').classList.toggle('on', sh === 'rect'); $('shMine').classList.toggle('on', sh === 'mine'); };
+  const setShape = sh => { editShape = sh; $('shCircle').classList.toggle('on', sh === 'circle'); $('shRect').classList.toggle('on', sh === 'rect'); $('shMine').classList.toggle('on', sh === 'mine'); $('shVB').classList.toggle('on', sh === 'vb'); };
+  $('shVB').onclick = () => setShape('vb');
   $('shMine').onclick = () => setShape('mine');
   $('eBook').onclick = () => { if (selEnemy < 0) { toast('先に敵を選んでください', 1800); return; } const e = S.enemies[selEnemy]; e.role = e.role === 'book' ? undefined : 'book'; persist(); syncUI(); draw(); };
   $('shCircle').onclick = () => setShape('circle');
   $('shRect').onclick = () => setShape('rect');
+  $('vbN').onclick = () => { const seq = [0, 1, 2, 3, 5, -1]; S.vbN = seq[(seq.indexOf(S.vbN) + 1) % seq.length]; syncUI(); persist(); draw(); };
   $('wobble').onclick = () => { S.wobble = S.wobble === 0 ? 0.5 : S.wobble === 0.5 ? 1 : 0; syncUI(); persist(); draw(); };
   $('tRef').onclick = () => { S.pierce = false; syncUI(); persist(); draw(); };
   $('tPie').onclick = () => { S.pierce = true; syncUI(); persist(); draw(); };
@@ -1858,6 +1950,7 @@
     $('tRef').classList.toggle('on', !S.pierce); $('tPie').classList.toggle('on', S.pierce);
     $('tAB').classList.toggle('on', S.antiBlock);
     $('wobble').textContent = S.wobble ? `ブレ幅 ±${S.wobble}°` : 'ブレ幅 なし';
+    $('vbN').textContent = S.vbN < 0 ? 'ビジョン弾：表示しない' : `ビジョン弾：反射${S.vbN}回まで`;
     $('wobble').classList.toggle('on', S.wobble > 0);
     $('width').classList.toggle('on', S.showWidth);
     $('dim').textContent = S.dim ? '画面：暗め' : '画面：通常';
@@ -1865,7 +1958,7 @@
     $('szMinus').disabled = $('szPlus').disabled = selEnemy < 0;
     $('eBook').classList.toggle('on', selEnemy >= 0 && S.enemies[selEnemy] && S.enemies[selEnemy].role === 'book');
     $('szMinus').style.opacity = $('szPlus').style.opacity = selEnemy < 0 ? .4 : 1;
-    const noSel = selEnemy < 0 && selBlock < 0 && selMine < 0;
+    const noSel = selEnemy < 0 && selBlock < 0 && selMine < 0 && selVB < 0;
     if (Date.now() - bClearArm >= 2400) $('eDel').textContent = noSel ? '■消' : '削除';
     $('eDel').style.opacity = noSel && !S.blocks.length ? .4 : 1;
     const lab = $('stageLabel'); lab.style.display = cur ? '' : 'none';
