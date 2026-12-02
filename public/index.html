@@ -253,6 +253,12 @@
   <div class="stepRow" id="row-type">
     <div class="seg"><button id="tRef">反射</button><button id="tPie">貫通</button></div>
     <button id="tAB">アンチブロック</button>
+    <span id="vbCtl" style="display:none;align-items:center;gap:6px;margin-left:auto">
+      <span class="small" style="color:#00e5ff">◎反射</span>
+      <button id="vbMinus">−</button>
+      <b id="vbv" style="min-width:18px;text-align:center;font-size:15px;color:#00e5ff">2</b>
+      <button id="vbPlus">＋</button>
+    </span>
   </div>
   <div class="stepRow" id="row-stab"><span id="stab" class="small" style="display:none"></span></div>
   <div class="stepRow" id="row-aim2">
@@ -293,7 +299,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.13';
+  const VERSION = '4.14';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -1930,6 +1936,9 @@
   $('eBook').onclick = () => { if (selEnemy < 0) { toast('先に敵を選んでください', 1800); return; } const e = S.enemies[selEnemy]; e.role = e.role === 'book' ? undefined : 'book'; persist(); syncUI(); draw(); };
   $('shCircle').onclick = () => setShape('circle');
   $('shRect').onclick = () => setShape('rect');
+  const setVbN = n => { S.vbN = Math.max(0, Math.min(10, n)); syncUI(); persist(); draw(); };
+  $('vbMinus').onclick = () => setVbN((S.vbN < 0 ? 0 : S.vbN) - 1);
+  $('vbPlus').onclick = () => setVbN((S.vbN < 0 ? 0 : S.vbN) + 1);
   $('vbN').onclick = () => { const seq = [0, 1, 2, 3, 5, -1]; S.vbN = seq[(seq.indexOf(S.vbN) + 1) % seq.length]; syncUI(); persist(); draw(); };
   $('wobble').onclick = () => { S.wobble = S.wobble === 0 ? 0.5 : S.wobble === 0.5 ? 1 : 0; syncUI(); persist(); draw(); };
   $('tRef').onclick = () => { S.pierce = false; syncUI(); persist(); draw(); };
@@ -1951,6 +1960,8 @@
     $('tAB').classList.toggle('on', S.antiBlock);
     $('wobble').textContent = S.wobble ? `ブレ幅 ±${S.wobble}°` : 'ブレ幅 なし';
     $('vbN').textContent = S.vbN < 0 ? 'ビジョン弾：表示しない' : `ビジョン弾：反射${S.vbN}回まで`;
+    $('vbCtl').style.display = S.vbases.length >= 2 ? 'inline-flex' : 'none';
+    $('vbv').textContent = S.vbN < 0 ? '–' : S.vbN;
     $('wobble').classList.toggle('on', S.wobble > 0);
     $('width').classList.toggle('on', S.showWidth);
     $('dim').textContent = S.dim ? '画面：暗め' : '画面：通常';
