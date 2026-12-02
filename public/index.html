@@ -240,6 +240,7 @@
     <button id="eBook" title="選んだ敵を「最後に殴る相手（本・ボス）」にする">★</button>
     <button id="szMinus" title="敵を小さく">−</button><button id="szPlus" title="敵を大きく">＋</button>
     <button id="eDel">削除</button>
+    <button id="bClear" title="ブロックだけ全部消す（2回押し）">■全消</button>
     <span class="grow"></span>
     <button class="next" data-go="aim">次へ ▶</button>
   </div>
@@ -277,6 +278,7 @@
     <button id="dim">画面：通常</button>
     <button id="detect">敵・ブロックを自動検出</button>
     <button id="eClear" class="danger">敵とブロックを全部消す</button>
+    <button id="bClearM" class="danger">ブロックだけ全部消す</button>
     <button id="clearPins">固定した線を消す</button>
     <button id="mField">枠を調整する</button>
     <button id="width">玉の通り道を表示</button>
@@ -291,7 +293,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.09';
+  const VERSION = '4.10';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -1817,6 +1819,15 @@
     else if (selBlock >= 0) S.blocks.splice(selBlock, 1);
     selMine = selEnemy = selBlock = -1; persist(); syncUI(); draw();
   };
+  const clearBlocks = () => { S.blocks = []; selBlock = -1; persist(); syncUI(); draw(); };
+  let bClearArm = 0;
+  $('bClear').onclick = () => {
+    // two taps: the first only arms it (no undo for this)
+    if (Date.now() - bClearArm < 2500) { bClearArm = 0; $('bClear').textContent = '■全消'; clearBlocks(); return; }
+    bClearArm = Date.now(); $('bClear').textContent = 'もう1回';
+    setTimeout(() => { if (Date.now() - bClearArm >= 2400) $('bClear').textContent = '■全消'; }, 2500);
+  };
+  $('bClearM').onclick = () => { closeMenu(); clearBlocks(); };
   $('eClear').onclick = () => { S.enemies = []; S.blocks = []; S.mines = []; selEnemy = selBlock = -1; closeMenu(); persist(); syncUI(); draw(); };
   const resizeSel = f => { if (selEnemy >= 0) { const en = S.enemies[selEnemy]; en.R = Math.max(15, en.R + f * IW / 1170); lastEnemyR = en.R; syncGroup(selEnemy); persist(); draw(); } };
   $('szMinus').onclick = () => resizeSel(-3);
