@@ -240,7 +240,6 @@
     <button id="eBook" title="選んだ敵を「最後に殴る相手（本・ボス）」にする">★</button>
     <button id="szMinus" title="敵を小さく">−</button><button id="szPlus" title="敵を大きく">＋</button>
     <button id="eDel">削除</button>
-    <button id="bClear" title="ブロックだけ全部消す（2回押し）">■全消</button>
     <span class="grow"></span>
     <button class="next" data-go="aim">次へ ▶</button>
   </div>
@@ -1813,19 +1812,21 @@
   $('zoomBtn').onclick = () => { ballZoom = ballZoom ? null : [S.ball.x, S.ball.y]; syncZoom(); layout(); };
   $('mFinger').onclick = () => setMode(mode === 'finger' ? 'aim' : 'finger');
   $('mArrow').onclick = () => setMode(mode === 'arrow' ? 'aim' : 'arrow');
+  const clearBlocks = () => { S.blocks = []; selBlock = -1; persist(); syncUI(); draw(); };
+  var bClearArm = 0;
   $('eDel').onclick = () => {
+    if (selMine < 0 && selEnemy < 0 && selBlock < 0) {
+      // nothing selected: the button is "■全消" = all blocks (two taps; there is no undo)
+      if (!S.blocks.length) return;
+      if (Date.now() - bClearArm < 2500) { bClearArm = 0; clearBlocks(); return; }
+      bClearArm = Date.now(); $('eDel').textContent = '再押';
+      setTimeout(() => { if (Date.now() - bClearArm >= 2400) syncUI(); }, 2500);
+      return;
+    }
     if (selMine >= 0) S.mines.splice(selMine, 1);
     else if (selEnemy >= 0) S.enemies.splice(selEnemy, 1);
     else if (selBlock >= 0) S.blocks.splice(selBlock, 1);
     selMine = selEnemy = selBlock = -1; persist(); syncUI(); draw();
-  };
-  const clearBlocks = () => { S.blocks = []; selBlock = -1; persist(); syncUI(); draw(); };
-  let bClearArm = 0;
-  $('bClear').onclick = () => {
-    // two taps: the first only arms it (no undo for this)
-    if (Date.now() - bClearArm < 2500) { bClearArm = 0; $('bClear').textContent = '■全消'; clearBlocks(); return; }
-    bClearArm = Date.now(); $('bClear').textContent = 'もう1回';
-    setTimeout(() => { if (Date.now() - bClearArm >= 2400) $('bClear').textContent = '■全消'; }, 2500);
   };
   $('bClearM').onclick = () => { closeMenu(); clearBlocks(); };
   $('eClear').onclick = () => { S.enemies = []; S.blocks = []; S.mines = []; selEnemy = selBlock = -1; closeMenu(); persist(); syncUI(); draw(); };
@@ -1863,7 +1864,9 @@
     $('szMinus').disabled = $('szPlus').disabled = selEnemy < 0;
     $('eBook').classList.toggle('on', selEnemy >= 0 && S.enemies[selEnemy] && S.enemies[selEnemy].role === 'book');
     $('szMinus').style.opacity = $('szPlus').style.opacity = selEnemy < 0 ? .4 : 1;
-    $('eDel').style.opacity = (selEnemy < 0 && selBlock < 0 && selMine < 0) ? .4 : 1;
+    const noSel = selEnemy < 0 && selBlock < 0 && selMine < 0;
+    if (Date.now() - bClearArm >= 2400) $('eDel').textContent = noSel ? '■消' : '削除';
+    $('eDel').style.opacity = noSel && !S.blocks.length ? .4 : 1;
     const lab = $('stageLabel'); lab.style.display = cur ? '' : 'none';
     if (cur) lab.textContent = `${cur.q} / ステージ${cur.s + 1}`;
   };
