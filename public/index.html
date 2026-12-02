@@ -299,7 +299,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.14';
+  const VERSION = '4.15';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -746,7 +746,7 @@
     const f = S.field;
     const xmin = f.l + pad, xmax = f.r - pad, ymin = f.t + pad, ymax = f.b - pad;
     const pts = [[bx, by]]; pts.hits = new Set(); pts.kinds = []; pts.sig = []; pts.ev = []; pts.vb = [];
-    const gotV = new Set(), VR = VB_R * IW / 1170 + S.r;
+    const gotV = new Set(), VR = VB_R * IW / 1170;   // the ball centre has to enter the base circle
     const gotM = new Set(), MR = MINE_R * IW / 1170 + S.r;
     if (xmin >= xmax || ymin >= ymax) return pts;
     let x = bx, y = by;
