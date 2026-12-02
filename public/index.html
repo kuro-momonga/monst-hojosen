@@ -292,7 +292,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.10';
+  const VERSION = '4.11';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -983,7 +983,8 @@
     else if (mode === 'arrow') drawArrowMode(pts);
     if (mode !== 'arrow') drawFixedLoupe(null);
     else if (padFocus) { const [fx, fy] = toS(padFocus[0], padFocus[1]); drawLoupe(fx, fy); }
-    else if (dragInfo && dragInfo.kind !== 'pull' && dragInfo.kind !== 'pending') drawLoupe(dragInfo.sx, dragInfo.sy);
+    // arrow mode: the loupe follows the arrow's tip (drawn in drawArrowMode), never the finger
+    else if (dragInfo && dragInfo.kind !== 'pull' && dragInfo.kind !== 'pending' && dragInfo.kind !== 'tip') drawLoupe(dragInfo.sx, dragInfo.sy);
 
     document.getElementById('angle').textContent = displayAngle() + '°';
     if (mode === 'aim' || mode === 'arrow' || mode === 'finger') updateStability();
