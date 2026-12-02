@@ -293,7 +293,7 @@
 
 <script>
 (() => {
-  const VERSION = '4.12';
+  const VERSION = '4.13';
   const HELPER_LATEST = 135;   // bump together with HELPER_VER in helper/monst_helper.py
   let bsUpdating = false;
   // home-screen app: reload when a newer version is deployed
@@ -795,7 +795,7 @@
         });
         if (S.pierce) E.forEach((e, k) => { const h = rayEnemy(x0, y0, ux, uy, e, rb); if (h && h.t <= L) seg.push([h.t, 'e', k]); });
         seg.sort((p, q) => p[0] - q[0]).forEach(([, ty, k]) => { if (ty === 'm') gotM.add(k); pts.ev.push([ty, k, i]); });
-        if (vbOn) {   // vision bases the ball passes over: each fires once, at the angle the ball has there
+        if (vbOn && !pts.vb.length) {   // vision bases: only the first one the ball touches fires (once per shot)
           const hitsV = [];
           S.vbases.forEach((v, k) => {
             if (gotV.has(k)) return;
@@ -804,7 +804,7 @@
             const enter = along - Math.sqrt(VR * VR - perp * perp);
             if (enter <= L && along + VR >= 0) hitsV.push([Math.max(0, enter), k]);
           });
-          hitsV.sort((p, q) => p[0] - q[0]).forEach(([d, k]) => {
+          hitsV.sort((p, q) => p[0] - q[0]).slice(0, 1).forEach(([d, k]) => {
             gotV.add(k);
             pts.vb.push({k, x: x0 + ux * d, y: y0 + uy * d, ang: Math.atan2(uy, ux) * 180 / Math.PI, seg: i});
           });
@@ -1547,7 +1547,7 @@
       ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke();
       const bx = x + 16, by = y - 16;
       ctx.fillStyle = c; ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#000'; ctx.font = 'bold 13px sans-serif'; ctx.fillText('◎' + (ti + 1), bx, by + 1);
+      ctx.fillStyle = '#000'; ctx.font = 'bold 13px sans-serif'; ctx.fillText('◎', bx, by + 1);
     });
     ctx.restore();
   }
